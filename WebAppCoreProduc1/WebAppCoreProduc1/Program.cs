@@ -1,3 +1,5 @@
+﻿using WebAppCoreProduc1.Services;
+
 namespace WebAppCoreProduc1
 {
     public class Program
@@ -5,15 +7,17 @@ namespace WebAppCoreProduc1
         public static void Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            // Add services to the container.
             builder.Services.AddRazorPages();
+
+            builder.Services.AddScoped<IStandardDiscountService, StandardDiscountService>();
+            builder.Services.AddScoped<IPersonalDiscountService, PersonalDiscountService>();
+            builder.Services.AddScoped<ICatalogDiscountService, CatalogDiscountService>();
+
             var app = builder.Build();
 
-            // Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())
             {
                 app.UseExceptionHandler("/Error");
-                // The default HSTS value is 30 days. You may want to change this forproduction scenarios, see https://aka.ms/aspnetcore-hsts.
                 app.UseHsts();
             }
             app.UseHttpsRedirection();
@@ -22,7 +26,6 @@ namespace WebAppCoreProduc1
             app.UseAuthorization();
             app.MapRazorPages();
             app.Run();
-
         }
     }
 }

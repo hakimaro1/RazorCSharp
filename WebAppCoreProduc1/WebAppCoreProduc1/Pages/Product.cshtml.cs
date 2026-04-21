@@ -1,12 +1,39 @@
+﻿using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.Linq;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using WebAppCoreProduc1.Models;
+using WebAppCoreProduc1.Services;
 
 namespace WebAppCoreProduc1.Pages
 {
     public class ProductModel : PageModel
     {
-        public bool IsCorrect { get; set; } = true;
-        public Product? Product { get; set; }
+        private readonly IStandardDiscountService _standardDiscount;
+        private readonly IPersonalDiscountService _personalDiscount;
+        private readonly ICatalogDiscountService _catalogDiscount;
+
+        public ProductModel(
+            IStandardDiscountService standardDiscount,
+            IPersonalDiscountService personalDiscount,
+            ICatalogDiscountService catalogDiscount)
+        {
+            _standardDiscount = standardDiscount;
+            _personalDiscount = personalDiscount;
+            _catalogDiscount = catalogDiscount;
+        }
+
+        [BindProperty]
+        public Product Product { get; set; } = new Product();
+
+        [BindProperty]
+        public CatalogDiscountInput CatalogDiscount { get; set; } = new CatalogDiscountInput();
+
+        [BindProperty(Name = "discont")]
+        [Display(Name = "Введите свою скидку(%)")]
+        [Range(0.01, 100, ErrorMessage = "Укажите скидку от 0,01 до 100%")]
+        public double Discont { get; set; }
 
         public string? MessageRezult { get; private set; }
 
@@ -15,54 +42,84 @@ namespace WebAppCoreProduc1.Pages
             MessageRezult = "Для товара можно определить скидку";
         }
 
-        public void OnPost(string name, decimal? price)
+        public void OnPost()
         {
-            Product = new Product();
-            if (price == null || price < 0 || string.IsNullOrEmpty(name))
+            RestrictModelState(nameof(Product));
+            TryValidateModel(Product, nameof(Product));
+            if (!ModelState.IsValid)
             {
-                IsCorrect = false;
                 MessageRezult = "Переданы некорректные данные. Повторите ввод";
                 return;
             }
 
-            var result = price * (decimal?)0.18;
-            MessageRezult = $"Для товара {name} с ценой {price} скидка получится {result}";
-            Product.Price = price;
-            Product.Name = name;
+            var result = _standardDiscount.CalcPrice(Product.Price);
+            MessageRezult =
+                $"Для товара {Product.Name} с ценой {Product.Price} скидка получится {result}";
         }
 
-        public void OnPostDiscont(string name, decimal? price, double discont)
+        public void OnPostDiscont()
         {
-            Product = new Product();
-            if (price == null || price < 0 || string.IsNullOrEmpty(name))
+            RestrictModelState(nameof(Product), "discont");
+            TryValidateModel(Product, nameof(Product));
+            ValidateDiscontAttributes();
+            if (!ModelState.IsValid)
             {
-                IsCorrect = false;
                 MessageRezult = "Переданы некорректные данные. Повторите ввод";
                 return;
             }
 
-            var result = price * (decimal?)(discont / 100.0);
+            var result = _personalDiscount.CalcPriceDiscount(Product.Price, Discont);
             MessageRezult =
-                $"Для товара {name} с ценой {price} и скидкой {discont} получится {result}";
-            Product.Price = price;
-            Product.Name = name;
+                $"Для товара {Product.Name} с ценой {Product.Price} и скидкой {Discont} получится {result}";
         }
 
-        public void OnPostCatalog(string name, decimal? price)
+        public void OnPostCatalog()
         {
-            Product = new Product();
-            if (price == null || price < 0 || string.IsNullOrEmpty(name))
+            RestrictModelState(nameof(Product), nameof(CatalogDiscount));
+            TryValidateModel(Product, nameof(Product));
+            TryValidateModel(CatalogDiscount, nameof(CatalogDiscount));
+            if (!ModelState.IsValid)
             {
-                IsCorrect = false;
                 MessageRezult = "Переданы некорректные данные. Повторите ввод";
                 return;
             }
 
-            var result = price * 0.15m;
+            var result = _catalogDiscount.CalcPriceCatalog(Product.Price, CatalogDiscount.Percent);
             MessageRezult =
-                $"Каталог: для товара {name} при цене {price} скидка 15% составит {result}";
-            Product.Price = price;
-            Product.Name = name;
+                $"Каталог: для товара {Product.Name} при цене {Product.Price} скидка {CatalogDiscount.Percent}% составит {result}";
+        }
+
+        private void RestrictModelState(params string[] prefixes)
+        {
+            var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prefix in prefixes)
+            {
+                allowed.Add(prefix);
+                foreach (var key in ModelState.Keys)
+                {
+                    if (key.StartsWith(prefix + ".", StringComparison.Ordinal))
+                        allowed.Add(key);
+                }
+            }
+
+            foreach (var key in ModelState.Keys.ToList())
+            {
+                if (!allowed.Contains(key))
+                    ModelState.Remove(key);
+            }
+        }
+
+        private void ValidateDiscontAttributes()
+        {
+            var results = new List<ValidationResult>();
+            var ctx = new ValidationContext(this, null, null);
+            ctx.MemberName = nameof(Discont);
+            if (Validator.TryValidateProperty(Discont, ctx, results))
+                return;
+
+            foreach (var r in results)
+                ModelState.AddModelError("discont", r.ErrorMessage ?? "Некорректная скидка");
         }
     }
 }
+
